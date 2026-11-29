@@ -371,7 +371,7 @@ Outlook 기본 기능인 **플래그 > 완료로 표시** 를 해도 `내 답장
 - 마감 단어: by, until, till, before, deadline, due, no later than, latest, ETD, ETA, within, 마감, 기한, 까지, 이전, 이내
 - 날짜 형식: `11/30`, `2026-11-30`, `30-Nov`, `Nov 30`, `12월 3일`, `tomorrow`, `by Friday`, `EOD` 등 (이미 지난 날짜는 제외)
 - `SetDeadline` 으로 등록한 메일도 들어갑니다
-- 마감일이 지나면 다음 날 목록에서 자동으로 빠집니다. `MarkDone` 을 해도 빠집니다
+- 마감일이 지나도 **3일 동안은** 목록에 남고, 그 뒤에 자동으로 빠집니다 (`DUE_KEEP_DAYS_AFTER`). `MarkDone` 을 하면 바로 빠집니다
 - 처음 설치하면 최근 14일 메일을 한 번 확인합니다. 더 예전 메일은 `ScanDueDates` 로 확인
 
 ## 📝 주간 보고 초안 (Claude 로 요약, `WeeklyReportForClaude`)

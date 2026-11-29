@@ -82,6 +82,7 @@ Private Const DEADLINE_REMIND_HOUR As Long = 9      ' reminder time (hour)
 Private Const DEADLINE_AUTO As Boolean = False      ' True = new mail with "by/until/deadline + date" gets a due date automatically
 Private Const DUE_LIST_ENABLED As Boolean = True    ' [Due date] list: mail with "by/until/deadline/ETD + upcoming date"
 Private Const DUE_FIRST_SCAN_DAYS As Long = 14      ' first run: check mail received in the last N days
+Private Const DUE_KEEP_DAYS_AFTER As Long = 3       ' keep the mail in the list for N days after the due date
 Private Const DUE_PROP As String = "ReplyAlertDue"  ' (internal) the due date found, kept on the mail
 Private Const TODO_PROP As String = "ReplyAlertTodo" ' (internal) set when the mail was put in [Needs my reply]
 
@@ -611,7 +612,7 @@ Private Sub RunScheduledChecks()
         If dailyDue Then
             SaveSetting SETTINGS_APP, "Followup", "LastRun", today
             m_FuDailyPending = True
-            If DUE_LIST_ENABLED Then CleanupPastDue          ' 마감일이 지난 메일은 [마감일] 목록에서 뺌
+            If DUE_LIST_ENABLED Then CleanupPastDue          ' 마감일이 3일 넘게 지난 메일은 [마감일] 목록에서 뺌
         End If
         If dailyDue Or m_FuDirty Or m_FuIncomplete Then
             ScanFollowups fuN, True
@@ -2767,7 +2768,7 @@ Private Sub SetDueMark(ByVal itm As Object, ByVal d As Date, ByVal doSave As Boo
     If doSave Then itm.Save
 End Sub
 
-' 마감일이 지난 메일은 [마감일] 목록에서 뺌 (하루 한 번)
+' 마감일이 지나고 DUE_KEEP_DAYS_AFTER 일이 더 지난 메일은 [마감일] 목록에서 뺌 (하루 한 번)
 Private Sub CleanupPastDue()
     Dim sf As Object, it As Object, up As Object, ids As New Collection, eid As Variant, d As Date
     On Error Resume Next
@@ -2779,7 +2780,7 @@ Private Sub CleanupPastDue()
         d = 0
         If Not up Is Nothing Then d = up.Value
         If d = 0 And it.TaskDueDate > #1/1/2000# And it.TaskDueDate < #1/1/4000# Then d = it.TaskDueDate
-        If d <> 0 And d < Date Then ids.Add it.EntryID
+        If d <> 0 And d < Date - DUE_KEEP_DAYS_AFTER Then ids.Add it.EntryID
     Next it
     For Each eid In ids
         Set it = GetItemSafe(CStr(eid))
