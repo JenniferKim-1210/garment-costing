@@ -195,6 +195,7 @@ Private m_SweepReplies As Long
 Private m_PeopleLabel() As String
 Private m_PeopleKw() As String
 Private m_PeopleCount As Long
+Private m_PeopleGreet() As String  ' : (";" , : Hailey; )
 Private m_PeopleSet() As Object    ' : ("c:ID", "t:")
 Private m_PeopleSetsReady As Boolean
 
@@ -520,8 +521,8 @@ Private Sub RunScheduledChecks()
         GoTo Done
     End If
     ' 0-3) ( ) ( )
-    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag3", "") = "" Then
-        SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag3", "done"
+    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag4", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag4", "done"
         LoadPeople
         EnsurePeopleFolders
         TagPeopleCore 60
@@ -1284,10 +1285,11 @@ End Function
 
 '==========================================================================
 '==========================================================================
-Private Function AttentionMatch(ByVal mail As Object) As String
+Private Function AttentionMatch(ByVal mail As Object, Optional ByVal nameList As String = "") As String
     Dim body As String, lines() As String, i As Long, n As Long, ln As String
     On Error GoTo Done
-    If Len(Trim$(ATTENTION_NAMES)) = 0 Then Exit Function
+    If Len(nameList) = 0 Then nameList = ATTENTION_NAMES
+    If Len(Trim$(nameList)) = 0 Then Exit Function
     body = Left$(mail.Body, 3000)
     body = Replace(body, ChrW(160), " ")
     body = Replace(body, ChrW(8203), "")
@@ -1298,7 +1300,7 @@ Private Function AttentionMatch(ByVal mail As Object) As String
         ln = Trim$(Replace(lines(i), vbCr, ""))
         If Len(ln) > 0 Then
             n = n + 1
-            If LineAddressesMe(ln) Then
+            If LineAddressesMe(ln, nameList) Then
                 AttentionMatch = ln
                 Exit Function
             End If
@@ -1310,7 +1312,7 @@ End Function
 
 ' - (Hi, Dear, ...) O "Hi Jennifer," " ,"
 ' - O "Hi Tom and Jennifer,"
-Private Function LineAddressesMe(ByVal ln As String) As Boolean
+Private Function LineAddressesMe(ByVal ln As String, Optional ByVal nameList As String = "") As Boolean
     Dim s As String, hadGreeting As Boolean, changed As Boolean
     Dim greetings() As String, names() As String, i As Long, g As String, nm As String
 
@@ -1332,7 +1334,8 @@ Private Function LineAddressesMe(ByVal ln As String) As Boolean
         Next i
     Loop While changed And Len(s) > 0
 
-    names = Split(ATTENTION_NAMES, ";")
+    If Len(nameList) = 0 Then nameList = ATTENTION_NAMES
+    names = Split(nameList, ";")
     For i = LBound(names) To UBound(names)
         nm = LCase$(Trim$(names(i)))
         If Len(nm) > 0 Then
@@ -2297,7 +2300,9 @@ Private Sub LoadPeople()
     defaults = U("# \uD55C \uC904\uC5D0 \uD55C \uC0AC\uB78C:  \uBAA9\uB85D \uC774\uB984 = \uCC3E\uC744 \uB2E8\uC5B4; \uCC3E\uC744 \uB2E8\uC5B4; ...") & vbCrLf & _
                U("# \uCC3E\uC744 \uB2E8\uC5B4\uB294 Outlook \uC5D0 \uBCF4\uC774\uB294 \uC774\uB984\uC774\uB098 \uBA54\uC77C \uC8FC\uC18C \uC77C\uBD80 (\uB300\uC18C\uBB38\uC790 \uBB34\uC2DC)") & vbCrLf & _
                U("\uD574\uB9AC \uACFC\uC7A5 = hrpark2@; Hae Ri; Hailey") & vbCrLf & _
-               U("\uC131\uC9C4 \uB300\uB9AC = sjbae2@; Jin Bae; \uBC30\uC131\uC9C4; Sung Jin; Seong Jin; Sungjin; Seongjin; \uC131\uC9C4") & vbCrLf
+               U("\uC131\uC9C4 \uB300\uB9AC = sjbae2@; Jin Bae; \uBC30\uC131\uC9C4; Sung Jin; Seong Jin; Sungjin; Seongjin; \uC131\uC9C4") & vbCrLf & _
+               U("# '\uBAA9\uB85D \uC774\uB984 \uBD80\uB974\uB294 \uB9D0 = ...' : \uBCF8\uBB38 \uCCAB \uBD80\uBD84\uC5D0\uC11C \uC774\uB807\uAC8C \uBD80\uB974\uB294 \uBA54\uC77C\uB3C4 \uADF8 \uBAA9\uB85D\uC5D0 (\uC8FC\uACE0\uBC1B\uC740 \uC2A4\uB808\uB4DC\uAC00 \uC544\uB2C8\uC5B4\uB3C4)") & vbCrLf & _
+               PeopleGreetDefaults()
     txt = ReadUtf8(PeopleFilePath())
     If Len(Trim$(Replace(Replace(txt, vbCr, ""), vbLf, ""))) = 0 Then
         WriteUtf8 PeopleFilePath(), defaults
@@ -2313,15 +2318,30 @@ Private Sub LoadPeople()
         End If
         joined = ""
     End If
+    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleGreet1", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "PeopleGreet1", "done"
+        If InStr(1, txt, U("\uBD80\uB974\uB294 \uB9D0"), vbBinaryCompare) = 0 Then
+            txt = txt & IIf(Right$(txt, 1) = vbLf, "", vbCrLf) & _
+                  U("# '\uBAA9\uB85D \uC774\uB984 \uBD80\uB974\uB294 \uB9D0 = ...' : \uBCF8\uBB38 \uCCAB \uBD80\uBD84\uC5D0\uC11C \uC774\uB807\uAC8C \uBD80\uB974\uB294 \uBA54\uC77C\uB3C4 \uADF8 \uBAA9\uB85D\uC5D0 (\uC8FC\uACE0\uBC1B\uC740 \uC2A4\uB808\uB4DC\uAC00 \uC544\uB2C8\uC5B4\uB3C4)") & vbCrLf & _
+                  PeopleGreetDefaults()
+            WriteUtf8 PeopleFilePath(), txt
+        End If
+    End If
     m_PeopleCount = 0
     m_PeopleSetsReady = False
     ReDim m_PeopleLabel(1 To 50)
     ReDim m_PeopleKw(1 To 50)
+    ReDim m_PeopleGreet(1 To 50)
+    Dim greetLbl As New Collection, greetVal As New Collection, gi As Long
     lines = Split(Replace(txt, vbCr, ""), vbLf)
     For i = LBound(lines) To UBound(lines)
         ln = Trim$(Replace(lines(i), ChrW(65279), ""))
         p = InStr(1, ln, "=")
-        If Len(ln) > 0 And Left$(ln, 1) <> "#" And p > 1 And m_PeopleCount < 50 Then
+        If Len(ln) > 0 And Left$(ln, 1) <> "#" And p > 1 And Right$(Trim$(Left$(ln, p - 1)), 5) = U("\uBD80\uB974\uB294 \uB9D0") Then
+            ' : = Hailey;
+            greetLbl.Add Trim$(Left$(Trim$(Left$(ln, p - 1)), Len(Trim$(Left$(ln, p - 1))) - 5))
+            greetVal.Add Mid$(ln, p + 1)
+        ElseIf Len(ln) > 0 And Left$(ln, 1) <> "#" And p > 1 And m_PeopleCount < 50 Then
             lbl = Trim$(Left$(ln, p - 1))
             kws = Split(Mid$(ln, p + 1), ";")
             joined = ""
@@ -2338,7 +2358,31 @@ Private Sub LoadPeople()
             End If
         End If
     Next i
+    For gi = 1 To greetLbl.Count
+        For j = 1 To m_PeopleCount
+            If m_PeopleLabel(j) = greetLbl(gi) Then
+                kws = Split(greetVal(gi), ";")
+                For i = LBound(kws) To UBound(kws)
+                    kw = Trim$(kws(i))
+                    If Len(kw) > 1 Then m_PeopleGreet(j) = m_PeopleGreet(j) & kw & ";"
+                Next i
+            End If
+        Next j
+    Next gi
 End Sub
+
+Private Function PeopleGreetDefaults() As String
+    PeopleGreetDefaults = U("\uD574\uB9AC \uACFC\uC7A5 \uBD80\uB974\uB294 \uB9D0 = Hailey; \uBC15\uD574\uB9AC \uACFC\uC7A5; \uBC15\uD574\uB9AC\uACFC\uC7A5") & vbCrLf & _
+                          U("\uC131\uC9C4 \uB300\uB9AC \uBD80\uB974\uB294 \uB9D0 = Jin; \uBC30\uC131\uC9C4 \uB300\uB9AC; \uBC30\uC131\uC9C4\uB300\uB9AC") & vbCrLf
+End Function
+
+' idx ( )
+Private Function GreetsPerson(ByVal itm As Object, ByVal idx As Long) As Boolean
+    On Error Resume Next
+    If Len(m_PeopleGreet(idx)) = 0 Then Exit Function
+    If IsMeAddress(GetSenderSmtp(itm)) Then Exit Function
+    GreetsPerson = (Len(AttentionMatch(itm, m_PeopleGreet(idx))) > 0)
+End Function
 
 ' people.txt label addr
 Private Function AddPeopleAddress(ByVal txt As String, ByVal label As String, ByVal addr As String) As String
@@ -3046,7 +3090,7 @@ Private Sub TagPeople(ByVal itm As Object)
                 TagConversation itm, i
             End If
         End If
-        If InThread(i, conv, topic) Then
+        If InThread(i, conv, topic) Or GreetsPerson(itm, i) Then
             EnsureCategory m_PeopleLabel(i), olCategoryColorGreen
             AddCategoryName itm, m_PeopleLabel(i)
             If CatListHas(itm.Categories, CATEGORY_NAME) Then RemoveCategoryName itm, CATEGORY_NAME, True
@@ -3090,7 +3134,7 @@ Private Function InPeopleThread(ByVal itm As Object) As Boolean
     If Len(topic) = 0 Then topic = itm.Subject
     topic = NormTopic(topic)
     For i = 1 To m_PeopleCount
-        If PersonHit(sHay, i) Or InThread(i, conv, topic) Then
+        If PersonHit(sHay, i) Or InThread(i, conv, topic) Or CatListHas(itm.Categories, m_PeopleLabel(i)) Then
             InPeopleThread = True
             Exit Function
         End If
@@ -3143,23 +3187,66 @@ Public Sub TagPeopleNow()
     MsgBoxU msg, vbInformation
 End Sub
 
+' ( ) -> EntryID
+' ( Outlook , )
+Private Function FindGreetedMails(ByVal idx As Long, ByVal days As Long) As Object
+    Dim res As Object, folders As New Collection, inbox As Object, fld As Object, flt As String, nm As Variant
+    Dim its As Object, itm As Object, cutoff As String, n As Long
+    Set res = NewDict()
+    Set FindGreetedMails = res
+    On Error Resume Next
+    If Len(m_PeopleGreet(idx)) = 0 Then Exit Function
+    For Each nm In Split(m_PeopleGreet(idx), ";")
+        If Len(Trim$(nm)) > 1 Then
+            If Len(flt) > 0 Then flt = flt & " OR "
+            flt = flt & """urn:schemas:httpmail:textdescription"" LIKE '%" & Replace(Trim$(nm), "'", "''") & "%'"
+        End If
+    Next nm
+    If Len(flt) = 0 Then Exit Function
+    cutoff = Format$(Now - days, "yyyy-mm-dd hh:nn")
+    flt = "@SQL=""urn:schemas:httpmail:datereceived"" >= '" & cutoff & "' AND (" & flt & ")"
+    Set inbox = Application.Session.GetDefaultFolder(olFolderInbox)
+    folders.Add inbox
+    AddSubFolders inbox, folders, 0
+    For Each fld In folders
+        Set its = Nothing
+        Set its = fld.Items.Restrict(flt)
+        If Not its Is Nothing Then
+            For Each itm In its
+                If itm.Class = olMail Then
+                    If GreetsPerson(itm, idx) Then res(itm.EntryID) = True
+                End If
+                n = n + 1
+                If n Mod 20 = 0 Then DoEvents
+                If n > 3000 Then Exit Function
+            Next itm
+        End If
+    Next fld
+End Function
+
 Private Function TagPeopleCore(ByVal days As Long) As String
     Dim rows As New Collection, rw As Variant, i As Long, msg As String
     Dim want As Boolean, has As Boolean, itm As Object, nAdd As Long, nDel As Long, cnt() As Long, anyWant As Boolean, nRed As Long
+    Dim greeted() As Object
     If m_PeopleCount = 0 Then LoadPeople
     If m_PeopleCount = 0 Then Exit Function
     On Error Resume Next
     EnsurePeopleFolders
     BuildPeopleSets days, rows
     ReDim cnt(1 To m_PeopleCount)
+    ReDim greeted(1 To m_PeopleCount)
+    For i = 1 To m_PeopleCount
+        Set greeted(i) = FindGreetedMails(i, days)
+    Next i
     For Each rw In rows
         Set itm = Nothing
         anyWant = False
         For i = 1 To m_PeopleCount
             want = InThread(i, CStr(rw(2)), CStr(rw(3)))
+            If Not want Then want = greeted(i).Exists(CStr(rw(0)))
             If want Then anyWant = True
             has = CatListHas(CStr(rw(1)), m_PeopleLabel(i))
-            If m_PeopleSet(i).Count = 0 Then has = want
+            If m_PeopleSet(i).Count = 0 And greeted(i).Count = 0 Then has = want
             If want Then cnt(i) = cnt(i) + 1
             If want <> has Then
                 If itm Is Nothing Then Set itm = GetItemSafe(CStr(rw(0)))

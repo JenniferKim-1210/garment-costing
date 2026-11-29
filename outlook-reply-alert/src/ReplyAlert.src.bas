@@ -195,6 +195,7 @@ Private m_SweepReplies As Long
 Private m_PeopleLabel() As String  ' 사람별 목록 이름 (예: 해리 과장)
 Private m_PeopleKw() As String     ' 사람별 찾을 단어 ("|" 로 구분, 소문자)
 Private m_PeopleCount As Long
+Private m_PeopleGreet() As String  ' 사람별: 본문에서 그 사람을 부르는 말 (";" 구분, 예: Hailey;박해리 과장)
 Private m_PeopleSet() As Object    ' 사람별: 그 사람과 주고받은 스레드 ("c:대화ID", "t:제목")
 Private m_PeopleSetsReady As Boolean
 
@@ -526,8 +527,8 @@ Private Sub RunScheduledChecks()
         GoTo Done
     End If
     ' 0-3) 사람별 목록을 새 기준(그 사람이 보낸 스레드 전체)으로 다시 정리 (한 번만)
-    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag3", "") = "" Then
-        SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag3", "done"
+    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag4", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag4", "done"
         LoadPeople
         EnsurePeopleFolders
         TagPeopleCore 60
@@ -1305,10 +1306,11 @@ End Function
 '  [내 앞으로 온 메일] 판단
 '==========================================================================
 ' 본문 앞부분에서 내 이름을 부르는 줄을 찾아 반환 (없으면 "")
-Private Function AttentionMatch(ByVal mail As Object) As String
+Private Function AttentionMatch(ByVal mail As Object, Optional ByVal nameList As String = "") As String
     Dim body As String, lines() As String, i As Long, n As Long, ln As String
     On Error GoTo Done
-    If Len(Trim$(ATTENTION_NAMES)) = 0 Then Exit Function
+    If Len(nameList) = 0 Then nameList = ATTENTION_NAMES
+    If Len(Trim$(nameList)) = 0 Then Exit Function
     body = Left$(mail.Body, 3000)
     body = Replace(body, ChrW(160), " ")       ' 줄바꿈 없는 공백
     body = Replace(body, ChrW(8203), "")       ' 폭 없는 공백
@@ -1319,7 +1321,7 @@ Private Function AttentionMatch(ByVal mail As Object) As String
         ln = Trim$(Replace(lines(i), vbCr, ""))
         If Len(ln) > 0 Then
             n = n + 1
-            If LineAddressesMe(ln) Then
+            If LineAddressesMe(ln, nameList) Then
                 AttentionMatch = ln
                 Exit Function
             End If
@@ -1332,7 +1334,7 @@ End Function
 ' 한 줄이 나를 부르는 인사인지
 '   - 인사말(Hi, Dear, 안녕하세요 ...)을 떼고 나서 줄이 내 이름으로 시작하면 O   "Hi Jennifer," "김나현 차장님,"
 '   - 인사말로 시작하는 짧은 줄 안에 내 이름이 있으면 O                          "Hi Tom and Jennifer,"
-Private Function LineAddressesMe(ByVal ln As String) As Boolean
+Private Function LineAddressesMe(ByVal ln As String, Optional ByVal nameList As String = "") As Boolean
     Dim s As String, hadGreeting As Boolean, changed As Boolean
     Dim greetings() As String, names() As String, i As Long, g As String, nm As String
 
@@ -1354,7 +1356,8 @@ Private Function LineAddressesMe(ByVal ln As String) As Boolean
         Next i
     Loop While changed And Len(s) > 0
 
-    names = Split(ATTENTION_NAMES, ";")
+    If Len(nameList) = 0 Then nameList = ATTENTION_NAMES
+    names = Split(nameList, ";")
     For i = LBound(names) To UBound(names)
         nm = LCase$(Trim$(names(i)))
         If Len(nm) > 0 Then
@@ -2344,7 +2347,9 @@ Private Sub LoadPeople()
     defaults = "# 한 줄에 한 사람:  목록 이름 = 찾을 단어; 찾을 단어; ..." & vbCrLf & _
                "# 찾을 단어는 Outlook 에 보이는 이름이나 메일 주소 일부 (대소문자 무시)" & vbCrLf & _
                "해리 과장 = hrpark2@; Hae Ri; Hailey" & vbCrLf & _
-               "성진 대리 = sjbae2@; Jin Bae; 배성진; Sung Jin; Seong Jin; Sungjin; Seongjin; 성진" & vbCrLf
+               "성진 대리 = sjbae2@; Jin Bae; 배성진; Sung Jin; Seong Jin; Sungjin; Seongjin; 성진" & vbCrLf & _
+               "# '목록 이름 부르는 말 = ...' : 본문 첫 부분에서 이렇게 부르는 메일도 그 목록에 (주고받은 스레드가 아니어도)" & vbCrLf & _
+               PeopleGreetDefaults()
     txt = ReadUtf8(PeopleFilePath())
     If Len(Trim$(Replace(Replace(txt, vbCr, ""), vbLf, ""))) = 0 Then
         WriteUtf8 PeopleFilePath(), defaults
@@ -2361,15 +2366,31 @@ Private Sub LoadPeople()
         End If
         joined = ""
     End If
+    ' "부르는 말" 줄 넣기 (한 번만)
+    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleGreet1", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "PeopleGreet1", "done"
+        If InStr(1, txt, "부르는 말", vbBinaryCompare) = 0 Then
+            txt = txt & IIf(Right$(txt, 1) = vbLf, "", vbCrLf) & _
+                  "# '목록 이름 부르는 말 = ...' : 본문 첫 부분에서 이렇게 부르는 메일도 그 목록에 (주고받은 스레드가 아니어도)" & vbCrLf & _
+                  PeopleGreetDefaults()
+            WriteUtf8 PeopleFilePath(), txt
+        End If
+    End If
     m_PeopleCount = 0
     m_PeopleSetsReady = False
     ReDim m_PeopleLabel(1 To 50)
     ReDim m_PeopleKw(1 To 50)
+    ReDim m_PeopleGreet(1 To 50)
+    Dim greetLbl As New Collection, greetVal As New Collection, gi As Long
     lines = Split(Replace(txt, vbCr, ""), vbLf)
     For i = LBound(lines) To UBound(lines)
         ln = Trim$(Replace(lines(i), ChrW(65279), ""))
         p = InStr(1, ln, "=")
-        If Len(ln) > 0 And Left$(ln, 1) <> "#" And p > 1 And m_PeopleCount < 50 Then
+        If Len(ln) > 0 And Left$(ln, 1) <> "#" And p > 1 And Right$(Trim$(Left$(ln, p - 1)), 5) = "부르는 말" Then
+            ' 예: 해리 과장 부르는 말 = Hailey; 박해리 과장
+            greetLbl.Add Trim$(Left$(Trim$(Left$(ln, p - 1)), Len(Trim$(Left$(ln, p - 1))) - 5))
+            greetVal.Add Mid$(ln, p + 1)
+        ElseIf Len(ln) > 0 And Left$(ln, 1) <> "#" And p > 1 And m_PeopleCount < 50 Then
             lbl = Trim$(Left$(ln, p - 1))
             kws = Split(Mid$(ln, p + 1), ";")
             joined = ""
@@ -2386,7 +2407,31 @@ Private Sub LoadPeople()
             End If
         End If
     Next i
+    For gi = 1 To greetLbl.Count
+        For j = 1 To m_PeopleCount
+            If m_PeopleLabel(j) = greetLbl(gi) Then
+                kws = Split(greetVal(gi), ";")
+                For i = LBound(kws) To UBound(kws)
+                    kw = Trim$(kws(i))
+                    If Len(kw) > 1 Then m_PeopleGreet(j) = m_PeopleGreet(j) & kw & ";"
+                Next i
+            End If
+        Next j
+    Next gi
 End Sub
+
+Private Function PeopleGreetDefaults() As String
+    PeopleGreetDefaults = "해리 과장 부르는 말 = Hailey; 박해리 과장; 박해리과장" & vbCrLf & _
+                          "성진 대리 부르는 말 = Jin; 배성진 대리; 배성진대리" & vbCrLf
+End Function
+
+' 본문 첫 부분에서 idx 사람을 부르는 메일인지 (받은 메일만)
+Private Function GreetsPerson(ByVal itm As Object, ByVal idx As Long) As Boolean
+    On Error Resume Next
+    If Len(m_PeopleGreet(idx)) = 0 Then Exit Function
+    If IsMeAddress(GetSenderSmtp(itm)) Then Exit Function
+    GreetsPerson = (Len(AttentionMatch(itm, m_PeopleGreet(idx))) > 0)
+End Function
 
 ' people.txt 에서 label 줄에 addr 이 없으면 덧붙임
 Private Function AddPeopleAddress(ByVal txt As String, ByVal label As String, ByVal addr As String) As String
@@ -3103,7 +3148,7 @@ Private Sub TagPeople(ByVal itm As Object)
                 TagConversation itm, i
             End If
         End If
-        If InThread(i, conv, topic) Then
+        If InThread(i, conv, topic) Or GreetsPerson(itm, i) Then
             EnsureCategory m_PeopleLabel(i), olCategoryColorGreen
             AddCategoryName itm, m_PeopleLabel(i)
             If CatListHas(itm.Categories, CATEGORY_NAME) Then RemoveCategoryName itm, CATEGORY_NAME, True
@@ -3148,7 +3193,7 @@ Private Function InPeopleThread(ByVal itm As Object) As Boolean
     If Len(topic) = 0 Then topic = itm.Subject
     topic = NormTopic(topic)
     For i = 1 To m_PeopleCount
-        If PersonHit(sHay, i) Or InThread(i, conv, topic) Then
+        If PersonHit(sHay, i) Or InThread(i, conv, topic) Or CatListHas(itm.Categories, m_PeopleLabel(i)) Then
             InPeopleThread = True
             Exit Function
         End If
@@ -3203,24 +3248,67 @@ Public Sub TagPeopleNow()
     MsgBoxU msg, vbInformation
 End Sub
 
+' 받은 편지함(하위 폴더 포함)에서 본문에 그 사람을 부르는 말이 있는 메일 -> EntryID 모음
+'   (먼저 Outlook 검색으로 단어가 들어간 메일만 추리고, 본문 첫 부분에서 부르는 말인지 확인)
+Private Function FindGreetedMails(ByVal idx As Long, ByVal days As Long) As Object
+    Dim res As Object, folders As New Collection, inbox As Object, fld As Object, flt As String, nm As Variant
+    Dim its As Object, itm As Object, cutoff As String, n As Long
+    Set res = NewDict()
+    Set FindGreetedMails = res
+    On Error Resume Next
+    If Len(m_PeopleGreet(idx)) = 0 Then Exit Function
+    For Each nm In Split(m_PeopleGreet(idx), ";")
+        If Len(Trim$(nm)) > 1 Then
+            If Len(flt) > 0 Then flt = flt & " OR "
+            flt = flt & """urn:schemas:httpmail:textdescription"" LIKE '%" & Replace(Trim$(nm), "'", "''") & "%'"
+        End If
+    Next nm
+    If Len(flt) = 0 Then Exit Function
+    cutoff = Format$(Now - days, "yyyy-mm-dd hh:nn")
+    flt = "@SQL=""urn:schemas:httpmail:datereceived"" >= '" & cutoff & "' AND (" & flt & ")"
+    Set inbox = Application.Session.GetDefaultFolder(olFolderInbox)
+    folders.Add inbox
+    AddSubFolders inbox, folders, 0
+    For Each fld In folders
+        Set its = Nothing
+        Set its = fld.Items.Restrict(flt)
+        If Not its Is Nothing Then
+            For Each itm In its
+                If itm.Class = olMail Then
+                    If GreetsPerson(itm, idx) Then res(itm.EntryID) = True
+                End If
+                n = n + 1
+                If n Mod 20 = 0 Then DoEvents
+                If n > 3000 Then Exit Function          ' 너무 많으면 여기까지
+            Next itm
+        End If
+    Next fld
+End Function
+
 ' 지난 메일을 사람별 기준으로 다시 정리하고 결과 문장을 돌려줌
 Private Function TagPeopleCore(ByVal days As Long) As String
     Dim rows As New Collection, rw As Variant, i As Long, msg As String
     Dim want As Boolean, has As Boolean, itm As Object, nAdd As Long, nDel As Long, cnt() As Long, anyWant As Boolean, nRed As Long
+    Dim greeted() As Object
     If m_PeopleCount = 0 Then LoadPeople
     If m_PeopleCount = 0 Then Exit Function
     On Error Resume Next
     EnsurePeopleFolders
     BuildPeopleSets days, rows
     ReDim cnt(1 To m_PeopleCount)
+    ReDim greeted(1 To m_PeopleCount)
+    For i = 1 To m_PeopleCount
+        Set greeted(i) = FindGreetedMails(i, days)     ' 본문에서 그 사람을 부르는 받은 메일
+    Next i
     For Each rw In rows
         Set itm = Nothing
         anyWant = False
         For i = 1 To m_PeopleCount
             want = InThread(i, CStr(rw(2)), CStr(rw(3)))
+            If Not want Then want = greeted(i).Exists(CStr(rw(0)))
             If want Then anyWant = True
             has = CatListHas(CStr(rw(1)), m_PeopleLabel(i))
-            If m_PeopleSet(i).Count = 0 Then has = want      ' 그 사람 메일을 하나도 못 찾았으면 (설정 문제일 수 있음) 기존 표시는 건드리지 않음
+            If m_PeopleSet(i).Count = 0 And greeted(i).Count = 0 Then has = want   ' 하나도 못 찾았으면 (설정 문제일 수 있음) 기존 표시는 건드리지 않음
             If want Then cnt(i) = cnt(i) + 1
             If want <> has Then
                 If itm Is Nothing Then Set itm = GetItemSafe(CStr(rw(0)))
