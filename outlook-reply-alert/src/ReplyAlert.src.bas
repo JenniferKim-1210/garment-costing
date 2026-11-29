@@ -1431,7 +1431,22 @@ End Function
 
 ' 이름 뒤가 부르는 말의 끝인지 (호칭 "차장님", "님께" 뒤에 쉼표/줄끝/안녕하세요)
 Private Function AddressTail(ByVal r As String) As Boolean
-    Dim p As Long
+    Dim p As Long, titles() As String, i As Long, hadTitle As Boolean
+    r = LTrim$(r)
+    ' 이름 뒤 직함 (님 없이 "김나현 차장", "김나현차장" 도 부르는 말로)
+    titles = Split("차장;과장;대리;부장;팀장;실장;이사;상무;전무;대표;사원;주임;매니저", ";")
+    For i = LBound(titles) To UBound(titles)
+        If Left$(r, Len(titles(i))) = titles(i) Then
+            r = Mid$(r, Len(titles(i)) + 1)
+            hadTitle = True
+            Exit For
+        End If
+    Next i
+    If hadTitle Then
+        If Len(r) = 0 Then AddressTail = True: Exit Function
+        ' "김나현 차장 요청하신 ..." (직함 뒤 띄어쓰기) -> O,  "김나현 차장이 ..." (조사가 바로 붙음) -> X
+        If Left$(r, 1) = " " Then AddressTail = True: Exit Function
+    End If
     r = LTrim$(r)
     p = InStr(1, r, "님", vbBinaryCompare)
     If p > 0 And p <= 6 Then

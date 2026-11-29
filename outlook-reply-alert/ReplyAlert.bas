@@ -1405,7 +1405,21 @@ Private Function LineAddressesMe(ByVal ln As String, Optional ByVal nameList As 
 End Function
 
 Private Function AddressTail(ByVal r As String) As Boolean
-    Dim p As Long
+    Dim p As Long, titles() As String, i As Long, hadTitle As Boolean
+    r = LTrim$(r)
+    titles = Split(U("\uCC28\uC7A5;\uACFC\uC7A5;\uB300\uB9AC;\uBD80\uC7A5;\uD300\uC7A5;\uC2E4\uC7A5;\uC774\uC0AC;\uC0C1\uBB34;\uC804\uBB34;\uB300\uD45C;\uC0AC\uC6D0;\uC8FC\uC784;\uB9E4\uB2C8\uC800"), ";")
+    For i = LBound(titles) To UBound(titles)
+        If Left$(r, Len(titles(i))) = titles(i) Then
+            r = Mid$(r, Len(titles(i)) + 1)
+            hadTitle = True
+            Exit For
+        End If
+    Next i
+    If hadTitle Then
+        If Len(r) = 0 Then AddressTail = True: Exit Function
+        ' " ..." ( ) -> O, " ..." ( ) -> X
+        If Left$(r, 1) = " " Then AddressTail = True: Exit Function
+    End If
     r = LTrim$(r)
     p = InStr(1, r, U("\uB2D8"), vbBinaryCompare)
     If p > 0 And p <= 6 Then
