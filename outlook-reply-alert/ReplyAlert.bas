@@ -521,8 +521,8 @@ Private Sub RunScheduledChecks()
         GoTo Done
     End If
     ' 0-3) ( ) ( )
-    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag4", "") = "" Then
-        SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag4", "done"
+    If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag5", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag5", "done"
         LoadPeople
         EnsurePeopleFolders
         TagPeopleCore 60
@@ -2364,12 +2364,45 @@ Private Sub LoadPeople()
                 kws = Split(greetVal(gi), ";")
                 For i = LBound(kws) To UBound(kws)
                     kw = Trim$(kws(i))
-                    If Len(kw) > 1 Then m_PeopleGreet(j) = m_PeopleGreet(j) & kw & ";"
+                    If Len(kw) > 1 Then m_PeopleGreet(j) = m_PeopleGreet(j) & NameVariants(kw)
                 Next i
             End If
         Next j
     Next gi
 End Sub
+
+Private Function NameVariants(ByVal nm As String) As String
+    Dim base As String, titles() As String, i As Long, t As String, core As String, out As String, hasHangul As Boolean
+    nm = Trim$(nm)
+    For i = 1 To Len(nm)
+        If AscW(Mid$(nm, i, 1)) >= &HAC00& And AscW(Mid$(nm, i, 1)) <= &HD7A3& Then hasHangul = True: Exit For
+    Next i
+    If Not hasHangul Then NameVariants = nm & ";": Exit Function
+    base = Replace(nm, " ", "")
+    core = base
+    t = ""
+    titles = Split(U("\uACFC\uC7A5;\uB300\uB9AC;\uCC28\uC7A5;\uBD80\uC7A5;\uD300\uC7A5;\uC2E4\uC7A5;\uC774\uC0AC;\uC0C1\uBB34;\uC804\uBB34;\uB300\uD45C;\uC0AC\uC6D0;\uC8FC\uC784;\uB9E4\uB2C8\uC800"), ";")
+    For i = LBound(titles) To UBound(titles)
+        If Len(base) > Len(titles(i)) And Right$(base, Len(titles(i))) = titles(i) Then
+            t = titles(i)
+            core = Left$(base, Len(base) - Len(t))
+            Exit For
+        End If
+    Next i
+    out = ";" & nm & ";"
+    out = AddVariant(out, core & t)
+    If Len(core) >= 2 Then out = AddVariant(out, Left$(core, 1) & " " & Mid$(core, 2) & t)
+    If Len(t) > 0 Then
+        out = AddVariant(out, core & " " & t)
+        If Len(core) >= 2 Then out = AddVariant(out, Left$(core, 1) & " " & Mid$(core, 2) & " " & t)
+    End If
+    NameVariants = Mid$(out, 2)
+End Function
+
+Private Function AddVariant(ByVal lst As String, ByVal v As String) As String
+    If InStr(1, lst, ";" & v & ";", vbBinaryCompare) = 0 Then lst = lst & v & ";"
+    AddVariant = lst
+End Function
 
 Private Function PeopleGreetDefaults() As String
     PeopleGreetDefaults = U("\uD574\uB9AC \uACFC\uC7A5 \uBD80\uB974\uB294 \uB9D0 = Hailey; \uBC15\uD574\uB9AC \uACFC\uC7A5; \uBC15\uD574\uB9AC\uACFC\uC7A5") & vbCrLf & _
