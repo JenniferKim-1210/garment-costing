@@ -42,6 +42,7 @@ Private Const REPLY_REQUIRE_TO As Boolean = True        ' True = only when I am 
 Private Const REPLY_REQUIRE_MY_RECIPIENT As Boolean = True ' (thread mode) True = sender must be someone I sent that thread to
 Private Const MATCH_WHOLE_THREAD As Boolean = False ' (direct mode only) also use the References header
 Private Const CLEAR_REPLY_MARK_WHEN_I_REPLY As Boolean = False ' True = remove the mark after I reply to it
+Private Const PEOPLE_OUT_OF_REPLY_LIST As Boolean = False ' True = mail in a person list (e.g. Harry) is NOT shown in [Reply to my mail]
 Private Const REPLY_TRACK_DAYS As Long = 60         ' alert replies to mail I sent in the last N days
 Private Const SCAN_DAYS As Long = 14                ' ScanRecentInbox range (days)
 Private Const STARTUP_SCAN_DAYS As Long = 1         ' check mail that arrived while Outlook was closed (days), 0 = off
@@ -549,6 +550,12 @@ Private Sub RunScheduledChecks()
     If GetSetting(SETTINGS_APP, "Cleanup", "ReplyRecheck3", "") = "" Then
         SaveSetting SETTINGS_APP, "Cleanup", "ReplyRecheck3", "done"
         RecheckReplyMarksCore
+        GoTo Done
+    End If
+    ' 0-5) ( [ ] ) ( )
+    If Not PEOPLE_OUT_OF_REPLY_LIST And GetSetting(SETTINGS_APP, "Cleanup", "ReplyRestore1", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "ReplyRestore1", "done"
+        RestoreReplyMarks 30
         GoTo Done
     End If
     ' 0-4) [] ( )
@@ -1163,7 +1170,9 @@ Private Function FindRepliedMine(ByVal mail As Object) As Object
     Dim key As String, f As Object, conv As String, refIds As Collection
     On Error GoTo Done
     EnsureMaps False
-    If InPeopleThread(mail) Then GoTo Done
+    If PEOPLE_OUT_OF_REPLY_LIST Then
+        If InPeopleThread(mail) Then GoTo Done
+    End If
     ' (To) ((CC) )
     If REPLY_REQUIRE_TO Then
         If Not IsToMe(mail) Then GoTo Done
@@ -1268,6 +1277,17 @@ Private Function WasRecipientOf(ByVal myMail As Object, ByVal addr As String) As
         End If
     Next r
 End Function
+
+Private Sub RestoreReplyMarks(ByVal days As Long)
+    Dim folders As New Collection, fld As Object, n As Long, attn As Long
+    On Error Resume Next
+    EnsureMaps True
+    folders.Add Application.Session.GetDefaultFolder(olFolderInbox)
+    AddSubFolders Application.Session.GetDefaultFolder(olFolderInbox), folders, 0
+    For Each fld In folders
+        ScanInboxTable days, False, n, attn, fld
+    Next fld
+End Sub
 
 Public Sub RecheckReplyMarks()
     Dim n As Long
@@ -3276,7 +3296,7 @@ Private Sub TagPeople(ByVal itm As Object)
         If InThread(i, conv, topic) Or GreetsPerson(itm, i) Then
             EnsureCategory m_PeopleLabel(i), olCategoryColorGreen
             AddCategoryName itm, m_PeopleLabel(i)
-            If CatListHas(itm.Categories, CATEGORY_NAME) Then RemoveCategoryName itm, CATEGORY_NAME, True
+            If PEOPLE_OUT_OF_REPLY_LIST And CatListHas(itm.Categories, CATEGORY_NAME) Then RemoveCategoryName itm, CATEGORY_NAME, True
         End If
     Next i
 End Sub
@@ -3297,7 +3317,7 @@ Private Sub TagConversation(ByVal itm As Object, ByVal idx As Long)
         If Not m Is Nothing Then
             If m.Class = olMail Then
                 AddCategoryName m, m_PeopleLabel(idx)
-                If CatListHas(m.Categories, CATEGORY_NAME) Then RemoveCategoryName m, CATEGORY_NAME, True
+                If PEOPLE_OUT_OF_REPLY_LIST And CatListHas(m.Categories, CATEGORY_NAME) Then RemoveCategoryName m, CATEGORY_NAME, True
             End If
         End If
         n = n + 1
@@ -3445,7 +3465,7 @@ Private Function TagPeopleCore(ByVal days As Long) As String
                 End If
             End If
         Next i
-        If anyWant And CatListHas(CStr(rw(1)), CATEGORY_NAME) Then
+        If PEOPLE_OUT_OF_REPLY_LIST And anyWant And CatListHas(CStr(rw(1)), CATEGORY_NAME) Then
             If itm Is Nothing Then Set itm = GetItemSafe(CStr(rw(0)))
             If Not itm Is Nothing Then
                 RemoveCategoryName itm, CATEGORY_NAME, True
@@ -3456,7 +3476,7 @@ Private Function TagPeopleCore(ByVal days As Long) As String
     Next rw
     On Error GoTo 0
     msg = U("\uCD5C\uADFC ") & days & U("\uC77C, \uADF8 \uC0AC\uB78C\uC774 \uBCF4\uB0B8 \uBA54\uC77C\uC774 \uC788\uB294 \uC2A4\uB808\uB4DC \uAE30\uC900\uC73C\uB85C \uC815\uB9AC\uD588\uC2B5\uB2C8\uB2E4.") & vbCrLf & _
-          U("(\uC0C8\uB85C \uD45C\uC2DC ") & nAdd & U("\uAC74, \uD45C\uC2DC \uD574\uC81C ") & nDel & U("\uAC74, [") & CATEGORY_NAME & U("] \uC5D0\uC11C \uBE80 \uBA54\uC77C ") & nRed & U("\uAC74)") & vbCrLf
+          U("(\uC0C8\uB85C \uD45C\uC2DC ") & nAdd & U("\uAC74, \uD45C\uC2DC \uD574\uC81C ") & nDel & U("\uAC74)") & vbCrLf
     For i = 1 To m_PeopleCount
         msg = msg & vbCrLf & "  - " & m_PeopleLabel(i) & ": " & cnt(i) & U("\uAC74")
     Next i

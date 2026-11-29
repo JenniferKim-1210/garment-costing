@@ -42,6 +42,7 @@ Private Const REPLY_REQUIRE_TO As Boolean = True        ' True = only when I am 
 Private Const REPLY_REQUIRE_MY_RECIPIENT As Boolean = True ' (thread mode) True = sender must be someone I sent that thread to
 Private Const MATCH_WHOLE_THREAD As Boolean = False ' (direct mode only) also use the References header
 Private Const CLEAR_REPLY_MARK_WHEN_I_REPLY As Boolean = False ' True = remove the mark after I reply to it
+Private Const PEOPLE_OUT_OF_REPLY_LIST As Boolean = False ' True = mail in a person list (e.g. Harry) is NOT shown in [Reply to my mail]
 Private Const REPLY_TRACK_DAYS As Long = 60         ' alert replies to mail I sent in the last N days
 Private Const SCAN_DAYS As Long = 14                ' ScanRecentInbox range (days)
 Private Const STARTUP_SCAN_DAYS As Long = 1         ' check mail that arrived while Outlook was closed (days), 0 = off
@@ -557,6 +558,12 @@ Private Sub RunScheduledChecks()
     If GetSetting(SETTINGS_APP, "Cleanup", "ReplyRecheck3", "") = "" Then
         SaveSetting SETTINGS_APP, "Cleanup", "ReplyRecheck3", "done"
         RecheckReplyMarksCore
+        GoTo Done
+    End If
+    ' 0-5) 예전 규칙(사람별 목록이면 [내 메일 회신] 에서 뺌)으로 떼어 낸 표시 되살리기 (한 번만)
+    If Not PEOPLE_OUT_OF_REPLY_LIST And GetSetting(SETTINGS_APP, "Cleanup", "ReplyRestore1", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "ReplyRestore1", "done"
+        RestoreReplyMarks 30
         GoTo Done
     End If
     ' 0-4) [마감일] 목록 처음 만들 때 최근 메일 확인 (한 번만)
@@ -1180,7 +1187,9 @@ Private Function FindRepliedMine(ByVal mail As Object) As Object
     On Error GoTo Done
     EnsureMaps False
     ' 해리 과장 등 사람별 목록의 스레드는 그 목록에서만 봄
-    If InPeopleThread(mail) Then GoTo Done
+    If PEOPLE_OUT_OF_REPLY_LIST Then
+        If InPeopleThread(mail) Then GoTo Done
+    End If
     ' 내가 받는 사람(To)으로 들어 있는 메일만 (참조(CC)만 있으면 제외)
     If REPLY_REQUIRE_TO Then
         If Not IsToMe(mail) Then GoTo Done
@@ -1290,6 +1299,17 @@ Private Function WasRecipientOf(ByVal myMail As Object, ByVal addr As String) As
 End Function
 
 ' [내 메일 회신] 표시를 지금 기준으로 다시 확인해서, 아닌 메일은 표시를 뺌
+Private Sub RestoreReplyMarks(ByVal days As Long)
+    Dim folders As New Collection, fld As Object, n As Long, attn As Long
+    On Error Resume Next
+    EnsureMaps True
+    folders.Add Application.Session.GetDefaultFolder(olFolderInbox)
+    AddSubFolders Application.Session.GetDefaultFolder(olFolderInbox), folders, 0
+    For Each fld In folders
+        ScanInboxTable days, False, n, attn, fld
+    Next fld
+End Sub
+
 Public Sub RecheckReplyMarks()
     Dim n As Long
     EnsureInit
@@ -3339,7 +3359,7 @@ Private Sub TagPeople(ByVal itm As Object)
         If InThread(i, conv, topic) Or GreetsPerson(itm, i) Then
             EnsureCategory m_PeopleLabel(i), olCategoryColorGreen
             AddCategoryName itm, m_PeopleLabel(i)
-            If CatListHas(itm.Categories, CATEGORY_NAME) Then RemoveCategoryName itm, CATEGORY_NAME, True
+            If PEOPLE_OUT_OF_REPLY_LIST And CatListHas(itm.Categories, CATEGORY_NAME) Then RemoveCategoryName itm, CATEGORY_NAME, True
         End If
     Next i
 End Sub
@@ -3361,7 +3381,7 @@ Private Sub TagConversation(ByVal itm As Object, ByVal idx As Long)
         If Not m Is Nothing Then
             If m.Class = olMail Then
                 AddCategoryName m, m_PeopleLabel(idx)
-                If CatListHas(m.Categories, CATEGORY_NAME) Then RemoveCategoryName m, CATEGORY_NAME, True
+                If PEOPLE_OUT_OF_REPLY_LIST And CatListHas(m.Categories, CATEGORY_NAME) Then RemoveCategoryName m, CATEGORY_NAME, True
             End If
         End If
         n = n + 1
@@ -3513,7 +3533,7 @@ Private Function TagPeopleCore(ByVal days As Long) As String
             End If
         Next i
         ' 사람별 목록에 들어가는 메일은 [내 메일 회신] 에서 뺌
-        If anyWant And CatListHas(CStr(rw(1)), CATEGORY_NAME) Then
+        If PEOPLE_OUT_OF_REPLY_LIST And anyWant And CatListHas(CStr(rw(1)), CATEGORY_NAME) Then
             If itm Is Nothing Then Set itm = GetItemSafe(CStr(rw(0)))
             If Not itm Is Nothing Then
                 RemoveCategoryName itm, CATEGORY_NAME, True
@@ -3524,7 +3544,7 @@ Private Function TagPeopleCore(ByVal days As Long) As String
     Next rw
     On Error GoTo 0
     msg = "최근 " & days & "일, 그 사람이 보낸 메일이 있는 스레드 기준으로 정리했습니다." & vbCrLf & _
-          "(새로 표시 " & nAdd & "건, 표시 해제 " & nDel & "건, [" & CATEGORY_NAME & "] 에서 뺀 메일 " & nRed & "건)" & vbCrLf
+          "(새로 표시 " & nAdd & "건, 표시 해제 " & nDel & "건)" & vbCrLf
     For i = 1 To m_PeopleCount
         msg = msg & vbCrLf & "  - " & m_PeopleLabel(i) & ": " & cnt(i) & "건"
     Next i
