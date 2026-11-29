@@ -29,7 +29,7 @@ Attribute VB_Name = "ReplyAlert"
 '  Macros (Alt+F8): MarkDone, ShowReplyList, ShowAttentionList, ShowMyTodoList,
 '    ShowNoReplyList, CheckMyTodo, CheckNoReply, ScanRecentInbox, RecheckReplyMarks, TestSelectedMail,
 '    TestToast, EditMyNames, FixBrokenCategories, ReplyReport, EditPeople, TagPeopleNow,
-'    ShowUrgentList, EditKeywords, SetDeadline, WeeklyReportForClaude
+'    ShowUrgentList, EditKeywords, SetDeadline, WeeklyReportForClaude, ShowDueList, ScanDueDates
 '==========================================================================
 Option Explicit
 
@@ -79,6 +79,9 @@ Private Const DATE_ORDER_MD As Boolean = True       ' 11/12 = Nov 12 (False = 11
 Private Const DEADLINE_REMIND_DAYS_BEFORE As Long = 1 ' reminder N days before the due date
 Private Const DEADLINE_REMIND_HOUR As Long = 9      ' reminder time (hour)
 Private Const DEADLINE_AUTO As Boolean = False      ' True = new mail with "by/until/deadline + date" gets a due date automatically
+Private Const DUE_LIST_ENABLED As Boolean = True    ' [Due date] list: mail with "by/until/deadline/ETD + upcoming date"
+Private Const DUE_FIRST_SCAN_DAYS As Long = 14      ' first run: check mail received in the last N days
+Private Const DUE_PROP As String = "ReplyAlertDue"  ' (internal) the due date found, kept on the mail
 
 ' [Notifications]
 Private Const REMIND_HOURS As String = "9,14"       ' reminder hours, comma separated ("" = off)
@@ -109,6 +112,7 @@ Private DONE_CATEGORY As String
 Private ATTENTION_NAMES As String, ATTENTION_GREETINGS As String
 Private APP_TITLE As String
 Private URGENT_CATEGORY As String, URGENT_LIST_NAME As String
+Private DUE_CATEGORY As String, DUE_LIST_NAME As String
 Private m_UrgentKw As String       ' "|kw|kw|" (소문자)
 Private m_Inited As Boolean
 
@@ -216,6 +220,7 @@ Public Sub OnStartup()
         If FOLLOWUP_ENABLED Then EnsureSearchFolder FOLLOWUP_LIST_NAME, olFolderSentMail, FOLLOWUP_CATEGORY, olCategoryColorOrange
         EnsurePeopleFolders
         If URGENT_ENABLED Then EnsureSearchFolder URGENT_LIST_NAME, olFolderInbox, URGENT_CATEGORY, olCategoryColorYellow
+        If DUE_LIST_ENABLED Then EnsureSearchFolder DUE_LIST_NAME, olFolderInbox, DUE_CATEGORY, olCategoryColorTeal
     End If
     ' 무거운 검사는 여기서 하지 않음 (시작 후 STARTUP_DELAY_SECONDS 뒤, 새 메일이 올 때 조금씩)
 End Sub
@@ -277,6 +282,7 @@ Public Sub MarkDone()
             RemoveCategoryName itm, TODO_CATEGORY, False
             RemoveCategoryName itm, FOLLOWUP_CATEGORY, False
             RemoveCategoryName itm, URGENT_CATEGORY, False
+            RemoveCategoryName itm, DUE_CATEGORY, False
             If Not CatListHas(itm.Categories, DONE_CATEGORY) Then
                 If Len(itm.Categories) = 0 Then
                     itm.Categories = DONE_CATEGORY
@@ -314,6 +320,33 @@ End Sub
 Public Sub ShowUrgentList()
     EnsureInit
     OpenSearchFolder URGENT_LIST_NAME, olFolderInbox, URGENT_CATEGORY, olCategoryColorYellow
+End Sub
+
+' [마감일] 목록 열기
+Public Sub ShowDueList()
+    EnsureInit
+    OpenSearchFolder DUE_LIST_NAME, olFolderInbox, DUE_CATEGORY, olCategoryColorTeal
+End Sub
+
+' 지난 메일에서 마감일이 있는 메일 찾기 (받은 편지함 + 하위 폴더)
+Public Sub ScanDueDates()
+    Dim v As String, days As Long, n As Long
+    EnsureInit
+    v = InputBox("How many days back should I look for mail with a due date?" & vbCrLf & "(e.g. 7, 14, 30)", "ReplyAlert", "14")
+    If Len(Trim$(v)) = 0 Then Exit Sub
+    If Not IsNumeric(v) Then Exit Sub
+    days = CLng(v)
+    If days < 1 Then Exit Sub
+    If m_Busy Then
+        MsgBoxU "지금 다른 검사를 하는 중입니다. 잠시 후 다시 실행하세요.", vbInformation, APP_TITLE
+        Exit Sub
+    End If
+    m_Busy = True
+    n = ScanDueCore(days)
+    CleanupPastDue
+    m_Busy = False
+    MsgBoxU "최근 " & days & "일 메일 중 마감일이 있는 메일 " & n & "건을 [" & DUE_LIST_NAME & "] 목록에 넣었습니다.", vbInformation, APP_TITLE
+    ShowDueList
 End Sub
 
 Public Sub ShowMyTodoList()
@@ -526,6 +559,12 @@ Private Sub RunScheduledChecks()
         RecheckReplyMarksCore
         GoTo Done
     End If
+    ' 0-4) [마감일] 목록 처음 만들 때 최근 메일 확인 (한 번만)
+    If DUE_LIST_ENABLED And GetSetting(SETTINGS_APP, "Cleanup", "DueScan1", "") = "" Then
+        SaveSetting SETTINGS_APP, "Cleanup", "DueScan1", "done"
+        ScanDueCore DUE_FIRST_SCAN_DAYS
+        GoTo Done
+    End If
     ' 0-3) 사람별 목록을 새 기준(그 사람이 보낸 스레드 전체)으로 다시 정리 (한 번만)
     If GetSetting(SETTINGS_APP, "Cleanup", "PeopleRetag5", "") = "" Then
         SaveSetting SETTINGS_APP, "Cleanup", "PeopleRetag5", "done"
@@ -564,6 +603,7 @@ Private Sub RunScheduledChecks()
         If dailyDue Then
             SaveSetting SETTINGS_APP, "Followup", "LastRun", today
             m_FuDailyPending = True
+            If DUE_LIST_ENABLED Then CleanupPastDue          ' 마감일이 지난 메일은 [마감일] 목록에서 뺌
         End If
         If dailyDue Or m_FuDirty Or m_FuIncomplete Then
             ScanFollowups fuN, True
@@ -1038,6 +1078,13 @@ Private Function ProcessMail(ByVal itm As Object, ByVal notify As Boolean, Optio
         If GetPropLong(itm.PropertyAccessor, PR_FLAG_STATUS) = 0 Then
             Set cands = FindDeadlines(itm, True)
             If cands.Count > 0 Then RegisterDeadline itm, CDate(cands(1)(0))
+        End If
+    End If
+
+    ' [마감일] "by / until / deadline / ETD / 까지 + 앞으로의 날짜" 가 있으면 목록에
+    If DUE_LIST_ENABLED Then
+        If Not CatListHas(itm.Categories, DUE_CATEGORY) Then
+            If Not IsBulkMail(itm) Then MarkDueIfAny itm
         End If
     End If
 
@@ -2061,7 +2108,7 @@ End Sub
 Private Sub TryPendingFavorites()
     Dim names As Variant, i As Long
     On Error Resume Next
-    names = Array(LIST_FOLDER_NAME, ATTENTION_LIST_NAME, TODO_LIST_NAME, FOLLOWUP_LIST_NAME, URGENT_LIST_NAME)
+    names = Array(LIST_FOLDER_NAME, ATTENTION_LIST_NAME, TODO_LIST_NAME, FOLLOWUP_LIST_NAME, URGENT_LIST_NAME, DUE_LIST_NAME)
     For i = LBound(names) To UBound(names)
         TryOneFavorite CStr(names(i))
     Next i
@@ -2224,6 +2271,8 @@ Private Sub EnsureInit()
     APP_TITLE = "메일 알리미"
     URGENT_CATEGORY = "긴급"
     URGENT_LIST_NAME = URGENT_CATEGORY
+    DUE_CATEGORY = "마감일"
+    DUE_LIST_NAME = DUE_CATEGORY
     CATEGORY_NAME = "내 메일 회신"
     LIST_FOLDER_NAME = CATEGORY_NAME
     ATTENTION_CATEGORY = "내 앞으로 온 메일"
@@ -2633,6 +2682,7 @@ Private Sub RegisterDeadline(ByVal itm As Object, ByVal d As Date)
     If d < Date Then itm.TaskStartDate = d Else itm.TaskStartDate = Date
     itm.TaskDueDate = d
     itm.FlagRequest = "마감 " & Format$(d, "mm/dd")
+    If DUE_LIST_ENABLED Then SetDueMark itm, d, False
     remind = ReminderFor(d)
     If remind > Now Then
         itm.ReminderSet = True
@@ -2640,6 +2690,95 @@ Private Sub RegisterDeadline(ByVal itm As Object, ByVal d As Date)
     End If
     itm.Save
 End Sub
+
+' 마감일이 있으면 [마감일] 표시 (True)
+Private Function MarkDueIfAny(ByVal itm As Object) As Boolean
+    Dim cands As Collection
+    On Error Resume Next
+    Set cands = FindDeadlines(itm, True)
+    If cands Is Nothing Then Exit Function
+    If cands.Count = 0 Then Exit Function
+    SetDueMark itm, CDate(cands(1)(0)), True
+    MarkDueIfAny = True
+End Function
+
+Private Sub SetDueMark(ByVal itm As Object, ByVal d As Date, ByVal doSave As Boolean)
+    Dim up As Object
+    On Error Resume Next
+    Set up = itm.UserProperties.Find(DUE_PROP)
+    If up Is Nothing Then Set up = itm.UserProperties.Add(DUE_PROP, olDateTime, False)
+    If Not up Is Nothing Then up.Value = DateValue(d)
+    EnsureCategory DUE_CATEGORY, olCategoryColorTeal
+    If Not CatListHas(itm.Categories, DUE_CATEGORY) Then
+        If Len(itm.Categories) = 0 Then itm.Categories = DUE_CATEGORY Else itm.Categories = itm.Categories & ", " & DUE_CATEGORY
+    End If
+    If doSave Then itm.Save
+End Sub
+
+' 마감일이 지난 메일은 [마감일] 목록에서 뺌 (하루 한 번)
+Private Sub CleanupPastDue()
+    Dim sf As Object, it As Object, up As Object, ids As New Collection, eid As Variant, d As Date
+    On Error Resume Next
+    Set sf = FindSearchFolder(DUE_LIST_NAME)
+    If sf Is Nothing Then Exit Sub
+    For Each it In sf.Items
+        Set up = Nothing
+        Set up = it.UserProperties.Find(DUE_PROP)
+        d = 0
+        If Not up Is Nothing Then d = up.Value
+        If d = 0 And it.TaskDueDate > #1/1/2000# And it.TaskDueDate < #1/1/4000# Then d = it.TaskDueDate
+        If d <> 0 And d < Date Then ids.Add it.EntryID
+    Next it
+    For Each eid In ids
+        Set it = GetItemSafe(CStr(eid))
+        If Not it Is Nothing Then RemoveCategoryName it, DUE_CATEGORY, True
+    Next eid
+End Sub
+
+' 받은 편지함(하위 폴더 포함)에서 최근 days 일 메일의 마감일 확인. 새로 표시한 수
+Private Function ScanDueCore(ByVal days As Long) As Long
+    Dim folders As New Collection, inbox As Object, fld As Object, tbl As Object, arr As Variant, r As Long, t As Date
+    Dim C_EID As Long, C_CLASS As Long, C_RCV As Long, C_CATS As Long, itm As Object, cutoff As Date, n As Long, k As Long
+    On Error Resume Next
+    cutoff = Now - days
+    Set inbox = Application.Session.GetDefaultFolder(olFolderInbox)
+    folders.Add inbox
+    AddSubFolders inbox, folders, 0
+    For Each fld In folders
+        Set tbl = Nothing
+        Set tbl = fld.GetTable
+        If Not tbl Is Nothing Then
+            tbl.Columns.RemoveAll
+            C_EID = AddCol(tbl, "EntryID")
+            C_CLASS = AddCol(tbl, "MessageClass")
+            C_RCV = AddCol(tbl, "ReceivedTime")
+            C_CATS = AddCol(tbl, "Categories")
+            tbl.Sort "[ReceivedTime]", True
+            Do Until tbl.EndOfTable
+                arr = tbl.GetArray(TABLE_CHUNK)
+                If Not IsArray(arr) Then Exit Do
+                For r = LBound(arr, 1) To UBound(arr, 1)
+                    t = VDate(AV(arr, r, C_RCV))
+                    If t <> 0 And t < cutoff Then Exit Do
+                    If Left$(RowClass(arr, r, C_CLASS), 8) = "ipm.note" Then
+                        If Not CatListHas(VStr(AV(arr, r, C_CATS)), DUE_CATEGORY) And Not CatListHas(VStr(AV(arr, r, C_CATS)), DONE_CATEGORY) Then
+                            Set itm = Nothing
+                            Set itm = GetItemSafe(VStr(AV(arr, r, C_EID)))
+                            If Not itm Is Nothing Then
+                                If Not IsFromMe(itm) And Not IsBulkMail(itm) Then
+                                    If MarkDueIfAny(itm) Then n = n + 1
+                                End If
+                            End If
+                            k = k + 1
+                            If k Mod 10 = 0 Then DoEvents
+                        End If
+                    End If
+                Next r
+            Loop
+        End If
+    Next fld
+    ScanDueCore = n
+End Function
 
 Private Function ReminderFor(ByVal d As Date) As Date
     ReminderFor = DateAdd("d", -DEADLINE_REMIND_DAYS_BEFORE, d) + TimeSerial(DEADLINE_REMIND_HOUR, 0, 0)
@@ -3646,6 +3785,7 @@ Private Function FavKey(ByVal folderName As String) As String
         Case TODO_LIST_NAME: FavKey = "todo"
         Case FOLLOWUP_LIST_NAME: FavKey = "followup"
         Case URGENT_LIST_NAME: FavKey = "urgent"
+        Case DUE_LIST_NAME: FavKey = "due"
         Case Else: FavKey = "p_" & HexName(folderName)   ' 사람별 목록 (레지스트리에 한글을 쓰지 않도록 16진수로)
     End Select
 End Function
