@@ -83,6 +83,7 @@ Private Const DEADLINE_AUTO As Boolean = False      ' True = new mail with "by/u
 Private Const DUE_LIST_ENABLED As Boolean = True    ' [Due date] list: mail with "by/until/deadline/ETD + upcoming date"
 Private Const DUE_FIRST_SCAN_DAYS As Long = 14      ' first run: check mail received in the last N days
 Private Const DUE_PROP As String = "ReplyAlertDue"  ' (internal) the due date found, kept on the mail
+Private Const TODO_PROP As String = "ReplyAlertTodo" ' (internal) set when the mail was put in [Needs my reply]
 
 ' [Notifications]
 Private Const REMIND_HOURS As String = "9,14"       ' reminder hours, comma separated ("" = off)
@@ -1585,6 +1586,7 @@ Private Function ScanTodoFolder(ByVal fld As Object, ByRef unreadCount As Long, 
 
             If need And Not hasTodo Then
                 If m_TodoChecked.Exists(eid) Then
+                    If m_TodoChecked(eid) = "@tagged" Then m_TodoChecked(eid) = U("\uBAA9\uB85D\uC5D0\uC11C \uC9C1\uC811 \uD574\uC81C\uD568")
                     need = (Len(m_TodoChecked(eid)) = 0)
                 Else
                     If sliced Then
@@ -1605,8 +1607,10 @@ Private Function ScanTodoFolder(ByVal fld As Object, ByRef unreadCount As Long, 
                 If VBool(AV(arr, r, C_UNREAD)) Then unreadCount = unreadCount + 1
                 If Not hasTodo Then
                     If itm Is Nothing Then Set itm = GetItemSafe(eid)
+                    MarkTodoProp itm
                     AddCategoryName itm, TODO_CATEGORY
                 End If
+                m_TodoChecked(eid) = "@tagged"
             ElseIf hasTodo Then
                 RemoveCategoryById eid, TODO_CATEGORY
             End If
@@ -1625,6 +1629,7 @@ End Function
 Private Function TodoItemCheck(ByVal itm As Object, ByVal attn As Boolean, ByVal checkToMe As Boolean) As String
     On Error GoTo Fail
     If itm Is Nothing Then TodoItemCheck = U("\uBA54\uC77C\uC744 \uC5F4 \uC218 \uC5C6\uC74C"): Exit Function
+    If HasTodoProp(itm) And Not CatListHas(itm.Categories, TODO_CATEGORY) Then TodoItemCheck = U("\uBAA9\uB85D\uC5D0\uC11C \uC9C1\uC811 \uD574\uC81C\uD568"): Exit Function
     If IsAutoReply(itm) Then TodoItemCheck = U("\uC790\uB3D9\uD68C\uC2E0"): Exit Function
     If IsBulkMail(itm) Then TodoItemCheck = U("\uC790\uB3D9 \uBC1C\uC1A1/\uB2E8\uCCB4 \uBA54\uC77C"): Exit Function
     If checkToMe And TODO_ONLY_TO_ME And Not attn Then
@@ -1633,6 +1638,17 @@ Private Function TodoItemCheck(ByVal itm As Object, ByVal attn As Boolean, ByVal
     Exit Function
 Fail:
     TodoItemCheck = U("\uD655\uC778 \uC911 \uC624\uB958")
+End Function
+
+Private Sub MarkTodoProp(ByVal itm As Object)
+    On Error Resume Next
+    If itm Is Nothing Then Exit Sub
+    If itm.UserProperties.Find(TODO_PROP) Is Nothing Then itm.UserProperties.Add(TODO_PROP, olText, False).Value = "1"
+End Sub
+
+Private Function HasTodoProp(ByVal itm As Object) As Boolean
+    On Error Resume Next
+    HasTodoProp = Not (itm.UserProperties.Find(TODO_PROP) Is Nothing)
 End Function
 
 Private Function TodoReason(ByVal itm As Object) As String

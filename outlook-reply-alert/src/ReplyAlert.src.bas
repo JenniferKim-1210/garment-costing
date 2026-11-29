@@ -83,6 +83,7 @@ Private Const DEADLINE_AUTO As Boolean = False      ' True = new mail with "by/u
 Private Const DUE_LIST_ENABLED As Boolean = True    ' [Due date] list: mail with "by/until/deadline/ETD + upcoming date"
 Private Const DUE_FIRST_SCAN_DAYS As Long = 14      ' first run: check mail received in the last N days
 Private Const DUE_PROP As String = "ReplyAlertDue"  ' (internal) the due date found, kept on the mail
+Private Const TODO_PROP As String = "ReplyAlertTodo" ' (internal) set when the mail was put in [Needs my reply]
 
 ' [Notifications]
 Private Const REMIND_HOURS As String = "9,14"       ' reminder hours, comma separated ("" = off)
@@ -1618,6 +1619,7 @@ Private Function ScanTodoFolder(ByVal fld As Object, ByRef unreadCount As Long, 
             ' 처음 보는 메일만 열어서 자세히 확인 (자동 발송/뉴스레터 등). 결과는 기억해 둠
             If need And Not hasTodo Then
                 If m_TodoChecked.Exists(eid) Then
+                    If m_TodoChecked(eid) = "@tagged" Then m_TodoChecked(eid) = "목록에서 직접 해제함"   ' 내가 붙였는데 사라짐 = 사용자가 뗌
                     need = (Len(m_TodoChecked(eid)) = 0)
                 Else
                     If sliced Then
@@ -1638,8 +1640,10 @@ Private Function ScanTodoFolder(ByVal fld As Object, ByRef unreadCount As Long, 
                 If VBool(AV(arr, r, C_UNREAD)) Then unreadCount = unreadCount + 1
                 If Not hasTodo Then
                     If itm Is Nothing Then Set itm = GetItemSafe(eid)
+                    MarkTodoProp itm
                     AddCategoryName itm, TODO_CATEGORY
                 End If
+                m_TodoChecked(eid) = "@tagged"
             ElseIf hasTodo Then
                 RemoveCategoryById eid, TODO_CATEGORY
             End If
@@ -1659,6 +1663,8 @@ End Function
 Private Function TodoItemCheck(ByVal itm As Object, ByVal attn As Boolean, ByVal checkToMe As Boolean) As String
     On Error GoTo Fail
     If itm Is Nothing Then TodoItemCheck = "메일을 열 수 없음": Exit Function
+    ' 예전에 [내 답장 필요] 에 넣었는데 지금 범주가 없으면 = 사용자가 직접 뗌 -> 다시 넣지 않음
+    If HasTodoProp(itm) And Not CatListHas(itm.Categories, TODO_CATEGORY) Then TodoItemCheck = "목록에서 직접 해제함": Exit Function
     If IsAutoReply(itm) Then TodoItemCheck = "자동회신": Exit Function
     If IsBulkMail(itm) Then TodoItemCheck = "자동 발송/단체 메일": Exit Function
     If checkToMe And TODO_ONLY_TO_ME And Not attn Then
@@ -1667,6 +1673,17 @@ Private Function TodoItemCheck(ByVal itm As Object, ByVal attn As Boolean, ByVal
     Exit Function
 Fail:
     TodoItemCheck = "확인 중 오류"
+End Function
+
+Private Sub MarkTodoProp(ByVal itm As Object)
+    On Error Resume Next
+    If itm Is Nothing Then Exit Sub
+    If itm.UserProperties.Find(TODO_PROP) Is Nothing Then itm.UserProperties.Add(TODO_PROP, olText, False).Value = "1"
+End Sub
+
+Private Function HasTodoProp(ByVal itm As Object) As Boolean
+    On Error Resume Next
+    HasTodoProp = Not (itm.UserProperties.Find(TODO_PROP) Is Nothing)
 End Function
 
 ' 진단용: 받은 메일이 [내 답장 필요] 인지. 필요하면 "", 아니면 이유
